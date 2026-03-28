@@ -3,50 +3,24 @@ import numpy as np
 import torch
 from collections import defaultdict
 import os
+import math
 from sahi.prediction import ObjectPrediction
 from torchvision.ops import nms
 
 # --- FUNÇÕES AUXILIARES ---
 
-# --- Parâmetros ---
-#valores usados para pneus:
-TILE_SIZE = 640
-OVERLAP_RATIO = 0.067 #para pneus eh 0.067
-NUM_COLUMNS = 7
-NUM_ROWS = 4
-OVERLAP_PIXELS = int(TILE_SIZE * OVERLAP_RATIO)
-
-NMS_MATCH_THRESHOLD = 0.5 # acima disso eh considerado previsao duplicada e so fica uma
-# ------------------------------------
-
-def parse_custom_filename_and_calculate_shift(filename_stem):
+def parse_custom_filename(filename_stem):
     """
-    Extrai o nome da imagem original e calcula as coordenadas de deslocamento
+    Apenas extrai o nome da imagem original e o ID do tile
     a partir de um nome de arquivo no formato 'video_XX_frameYYYY__tileZZZZ'.
     """
-    # 1. Separa o nome original do ID do tile
-    # Ex: 'video_10_frame0000__tile0009' -> ('video_10_frame0000', '0009')
     try:
         original_name, tile_id_str = filename_stem.split('__tile')
         tile_id = int(tile_id_str)
+        return original_name, tile_id
     except ValueError:
-        # Fallback para caso o nome do arquivo não siga o padrão esperado
         print(f"Aviso: Não foi possível parsear o nome do arquivo: {filename_stem}")
-        return None, None, None, None
-
-    # 2. Calcula o passo (stride)
-    step = TILE_SIZE - OVERLAP_PIXELS  # Ex: 640 - 42 = 598
-
-    # 3. Calcula a posição na grade (linha e coluna)
-    col = tile_id % NUM_COLUMNS
-    row = tile_id // NUM_COLUMNS
-
-    # 4. Calcula as coordenadas de deslocamento (shift_amount)
-    shift_x = col * step
-    shift_y = row * step
-    shift_amount = [shift_x, shift_y]
-    
-    return original_name, shift_amount, row, col
+        return None, None
 
 def calculate_iou(boxA, boxB):
     """
@@ -72,7 +46,16 @@ def calculate_iou(boxA, boxB):
 
 
 
-def PostProcessingTiledImages(pred_json_path, original_annotations_json_path, confidence_threshold, iou_thresh_tp_fp=0.5):
+def PostProcessingTiledImages(pred_json_path, original_annotations_json_path, confidence_threshold, tile_params, iou_thresh_tp_fp=0.5):
+
+    # Extrai os parâmetros do dicionário vindo do config.yaml
+    tile_size = tile_params['TILE_SIZE']
+    overlap_ratio = tile_params['OVERLAP_RATIO']
+    nms_match_threshold = tile_params['NMS_MATCH_THRESHOLD']
+    # Calcula os pixels de overlap e o passo dinamicamente
+    overlap_pixels = int(tile_size * overlap_ratio)
+    step = tile_size - overlap_pixels
+
     # Load json files
     with open(pred_json_path, 'r') as f:
         yolo_preds = json.load(f)
@@ -82,6 +65,14 @@ def PostProcessingTiledImages(pred_json_path, original_annotations_json_path, co
 
     # Criar um mapa de ID para nome de imagem original para facilitar a busca
     gt_images_map = {img['id']: img for img in original_gt['images']}
+
+    # Mapa extra: nome do arquivo sem extensão -> dicionário da imagem (para pegar width/height)
+    gt_images_name_map = {}
+    for img in original_gt['images']:
+        base_name = os.path.basename(img['file_name'])
+        name_without_ext = os.path.splitext(base_name)[0]
+        gt_images_name_map[name_without_ext] = img
+
     gt_annotations_map = defaultdict(list)
     for ann in original_gt['annotations']:
         gt_annotations_map[ann['image_id']].append(ann)
@@ -95,19 +86,35 @@ def PostProcessingTiledImages(pred_json_path, original_annotations_json_path, co
             
         image_id_stem = pred['image_id'] # No YOLO JSON, 'image_id' é o stem do nome do arquivo
 
-        original_name, shift_amount, row, col = parse_custom_filename_and_calculate_shift(image_id_stem)
+        original_name, tile_id = parse_custom_filename(image_id_stem)
         
-        # Se o parse falhar, pula esta predição
-        if original_name is None:
+        # Se o parse falhar ou a imagem não existir no GT, pula
+        if original_name is None or original_name not in gt_images_name_map:
             continue
+
+        # LÓGICA DINÂMICA: Extrai dimensões reais da imagem original do COCO JSON
+        original_width = gt_images_name_map[original_name]['width']
+        original_height = gt_images_name_map[original_name]['height']
+
+        # Calcula num_columns e num_rows dinamicamente (arredondando para cima)
+        num_columns = math.ceil((original_width - tile_size) / step) + 1
+        num_rows = math.ceil((original_height - tile_size) / step) + 1
+
+        # Calcula a posição e o deslocamento
+        col = tile_id % num_columns
+        row = tile_id // num_columns
+        shift_x = col * step
+        shift_y = row * step
 
         raw_preds_per_original_image[original_name].append({
             'bbox': pred['bbox'],
             'score': pred['score'],
             'category_id': pred['category_id'],
-            'shift_amount': shift_amount,
+            'shift_amount': [shift_x, shift_y],
             'row' : row,
-            'col' : col
+            'col' : col,
+            'num_columns': num_columns,
+            'num_rows': num_rows
         })
 
 
@@ -132,23 +139,27 @@ def PostProcessingTiledImages(pred_json_path, original_annotations_json_path, co
             row = pred['row']
             col = pred['col']
 
+            # Recupera os limites da grade calculados para esta imagem
+            num_columns = pred['num_columns']
+            num_rows = pred['num_rows']
+
             # --- LÓGICA DE DECISÃO (SAFE vs OVERLAP) ---
             is_in_overlap = False
 
             # Checa borda ESQUERDA (só se não for coluna 0)
-            if col > 0 and x_min < OVERLAP_PIXELS:
+            if col > 0 and x_min < overlap_pixels:
                 is_in_overlap = True
             
             # Checa borda SUPERIOR (só se não for linha 0)
-            if row > 0 and y_min < OVERLAP_PIXELS:
+            if row > 0 and y_min < overlap_pixels:
                 is_in_overlap = True
                 
             # Checa borda DIREITA (só se não for a última coluna)
-            if col < (NUM_COLUMNS - 1) and x_max > (TILE_SIZE - OVERLAP_PIXELS):
+            if col < (num_columns - 1) and x_max > (tile_size - overlap_pixels):
                 is_in_overlap = True
                 
             # Checa borda INFERIOR (só se não for a última linha)
-            if row < (NUM_ROWS - 1) and y_max > (TILE_SIZE - OVERLAP_PIXELS):
+            if row < (num_rows - 1) and y_max > (tile_size - overlap_pixels):
                 is_in_overlap = True
             # --- FIM DA LÓGICA ---
 
@@ -197,7 +208,7 @@ def PostProcessingTiledImages(pred_json_path, original_annotations_json_path, co
             scores_tensor = torch.tensor(scores, dtype=torch.float32)
 
             # 4. Executa o NMS da torchvision
-            kept_indices = nms(boxes_tensor, scores_tensor, iou_threshold=NMS_MATCH_THRESHOLD)
+            kept_indices = nms(boxes_tensor, scores_tensor, iou_threshold=nms_match_threshold)
 
             # 5. Guarda as predições que sobreviveram ao NMS
             for index in kept_indices:
@@ -259,6 +270,8 @@ def PostProcessingTiledImages(pred_json_path, original_annotations_json_path, co
     return {'TP':total_tp,'FP':total_fp,'FN':total_fn,'Precision':precision,'Recall':recall,'F1':f1_score}
 
 if __name__ == '__main__':
+    dummy_params = {'TILE_SIZE': 640, 'OVERLAP_RATIO': 0.067, 'NMS_MATCH_THRESHOLD': 0.5}
     print(PostProcessingTiledImages(pred_json_path='/home/umberto.pereira/data/Umberto/YOLO/outputs/yolo_tiled_tires_5folds/test_fold1/val_fold2/test/predictions.json',
                                     original_annotations_json_path='/nfs/proc/projeto.dpcm/mbgv2a/tire/coco_json_tire/coco_format_test1_tire.json',
-                                    confidence_threshold=0.78))
+                                    confidence_threshold=0.78,
+                                    tile_params=dummy_params))

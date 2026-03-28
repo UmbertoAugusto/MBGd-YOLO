@@ -9,7 +9,6 @@
 
 # Training settings
 imgsz: 640
-device: 0
 save_crop: True
 show_boxes: True
 batch: 16   # batch size

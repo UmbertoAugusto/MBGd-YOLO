@@ -25,22 +25,27 @@ with open(config_file, 'r') as f:
     config = yaml.load(f, Loader=yaml.SafeLoader)
 
 #get arguments from config file
+device = config['DEVICE']
 experiment_name = config['EXPERIMENT_NAME']
 pre_trained_model = config['PRE_TRAINED_MODEL']
+
 path_hparams = config ['PARAMS']
+with open(path_hparams, 'r') as f:
+    hparams_dict = yaml.load(f, Loader=yaml.SafeLoader)
+batch_size = hparams_dict['batch']
+img_size = hparams_dict['imgsz']
+
 epochs = config['EPOCHS']
 patience = config['PATIENCE']
 output_dir = config['OUTPUT_DIR']
 dataset = config['DATASET'][database.upper()][obj.upper()][f'TEST_FOLD{fold_test}'][f'VAL_FOLD{fold_val}']
+tile_params = config['POST_PROCESSING']
+
 original_annotations_val_json_path = ''
 original_annotations_test_json_path = ''
 if database.lower() == "tiled":
     original_annotations_val_json_path = config['DATASET'][database.upper()][obj.upper()][f'ORIGINAL_JSON_FOLD{fold_val}']
     original_annotations_test_json_path = config['DATASET'][database.upper()][obj.upper()][f'ORIGINAL_JSON_FOLD{fold_test}']
-
-#dataset for simple tests
-#uncomment line below to use this simple and small dataset
-#dataset = config['DATASET']["TIRE"]['teste'] #remove when tests are finished
 
 #----------------------------------------------------------------------------------------------------
 #training model
@@ -53,7 +58,8 @@ results_train = TrainModel(model=model,
                            hyp_params=path_hparams,
                            epochs=epochs,
                            patience=patience,
-                           output_dir=output_dir)
+                           output_dir=output_dir,
+                           device=device)
 
 #----------------------------------------------------------------------------------------------------
 #search for best confidence score
@@ -65,7 +71,11 @@ best_conf, best_F1, decision_iou_threshold = ConfidenceThresholdOptimization(mod
                                                      output_dir=output_dir,
                                                      experiment_name=result_path_val,
                                                      database=database,
-                                                     annotations_json_path=original_annotations_val_json_path)
+                                                     annotations_json_path=original_annotations_val_json_path,
+                                                     tile_params=tile_params,
+                                                     device=device,
+                                                     batch=batch_size,
+                                                     imgsz=img_size)
 
 #----------------------------------------------------------------------------------------------------
 #Saving validation metrics
@@ -105,7 +115,11 @@ results_test = TestModel(model=model_to_evaluate,
                           conf_score = best_conf,
                           decision_iou_threshold = decision_iou_threshold,
                           database = database,
-                          annotations_json_path=original_annotations_test_json_path)
+                          annotations_json_path=original_annotations_test_json_path,
+                          tile_params=tile_params,
+                          device=device,
+                          batch=batch_size,
+                          imgsz=img_size)
 
 TruePositives = results_test[0]
 FalsePositives = results_test[1]
