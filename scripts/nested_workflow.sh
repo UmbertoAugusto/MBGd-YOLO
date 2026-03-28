@@ -30,6 +30,9 @@ fi
 OBJ=$($YQ_LOCAL e '.OBJECT' $CONFIG_FILE)
 FOLDS=$($YQ_LOCAL e '.NUM_FOLDS' $CONFIG_FILE)
 DATA=$($YQ_LOCAL e '.DATA' $CONFIG_FILE)
+#DEVICE=$($YQ_LOCAL e '.DEVICE' $CONFIG_FILE)
+INITIAL_FOLD_TEST=$($YQ_LOCAL e '.INITIAL_FOLD_TEST' $CONFIG_FILE)
+INITIAL_FOLD_VAL=$($YQ_LOCAL e '.INITIAL_FOLD_VAL' $CONFIG_FILE)
 
 # START MOSQUITOES WORKFLOW
 echo "Starting training workflow for ${OBJ} detection, ${FOLDS} folds, with ${DATA} data."
@@ -37,9 +40,14 @@ echo "Current date and time: $(date +"%Y-%m-%d %H:%M:%S")"
 echo ""
 SECONDS=0
 
-for ((outer_fold=1; outer_fold<=FOLDS; outer_fold++)); do
+for ((outer_fold=INITIAL_FOLD_TEST; outer_fold<=FOLDS; outer_fold++)); do
 
     for ((inner_fold=1; inner_fold<=5; inner_fold++)); do
+
+        if (( outer_fold == INITIAL_FOLD_TEST && inner_fold < INITIAL_FOLD_VAL )); then
+            continue
+        fi
+
         if (( inner_fold == outer_fold )); then
             continue
         fi
