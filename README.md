@@ -6,9 +6,9 @@ The baseline for this work is the code and workflow implemented at https://githu
 
 The present work is part of a long-running research project involving several undergraduate, Master’s, and Ph.D. students, alongside esteemed professors from the Signal, Multimedia, and Telecommunications Lab (SMT) at the Federal University of Rio de Janeiro (UFRJ). This repository contains code developed by me as an undergraduate research student, with help from many colleagues.
 
-The code presented here was used in [@felipe-brrt](https://github.com/felipe-brrt) Bachelor's Thesis to evaluate the advantages of YOLOv8 over Faster-RCNN. Another significant contribution from the group was a new approach to processing the dataset. High-resolution images are now tiled into smaller ones, preventing the neural network from having to downscale them. As a result, the objects of interest are no longer reduced in size, making their identification easier.
+Part of the code presented here was used in [@felipe-brrt](https://github.com/felipe-brrt) Bachelor's Thesis to evaluate the advantages of YOLOv8 over Faster-RCNN. Another significant contribution from the group was a new approach to processing the dataset. High-resolution images are now tiled into smaller ones, preventing the neural network from having to downscale them. As a result, the objects of interest are no longer reduced in size, making their identification easier.
 
-This repository implements the YOLOv8 model and introduces a key methodological innovation: nested k-fold cross-validation. This approach provides a more rigorous and unbiased evaluation of the model's performance, ensuring our results are more realistic and generalizable to unseen data.
+This repository implements the YOLOv8 model and introduces two key methodological strategies for high-resolution object detection. First, a nested k-fold cross-validation approach provides a rigorous and unbiased evaluation of the model's performance, ensuring our results are highly realistic and generalizable to unseen data. Second, to handle high-resolution drone imagery, we employ tiled inference coupled with a custom post-processing pipeline. This module dynamically maps local bounding box predictions back to the original full-resolution global coordinate space, applying targeted Non-Maximum Suppression (NMS) exclusively in overlap zones to eliminate duplicate detections and ensure precise final metrics.
 
 ## Installation
 
@@ -86,9 +86,14 @@ This is the main configuration file for the **k-fold methodology**.
 * `DATASET`: **Pay attention** to this variable. Ensure that it points to the correct path of the dataset's configuration `.yaml` file; otherwise, the code will fail to run.
 
 ### nested_config.yaml
-This is the main configuration file for the **nested k-fold methodology**. Its structure is nearly identical to `config.yaml`, sharing most of the same parameters.
+This is the main configuration file for the **nested k-fold methodology**. While it shares foundational parameters with `config.yaml` (such as `EPOCHS` and `PATIENCE`), it introduces critical parameters to handle the advanced pipeline:
 
-The primary difference is in how the dataset configuration paths are defined, which is structured to support the multiple data splits required by the nested k-fold process.
+* `INITIAL_FOLD_TEST` & `INITIAL_FOLD_VAL`: Allows you to resume the nested loop from a specific fold combination if the training process is interrupted.
+
+* `DATATYPE`: Must be set to `"tiled"` or `"integer"` to indicate if the model is training on high-resolution crops or full images.
+
+* **Post-Processing (NMS)**: When DATATYPE is set to `"tiled"`, parameters such as `TILE_SIZE`, `OVERLAP_RATIO`, and `NMS_MATCH_THRESHOLD` dictate how the local bounding boxes are merged back into the global coordinate space.
+
 
 ## Running the Project
 This project features two distinct scripts. The first, `train_val.sh`, follows the original methodology, performing only training and validation. The second script, `nested_workflow.sh`, introduces an improved approach with nested k-fold cross-validation.
@@ -116,12 +121,11 @@ nohup bash scripts/train_val.sh > log_out.log 2>&1 &
 #if you want to do train, validation and test:
 nohup bash scripts/nested_workflow.sh > log_out.log 2>&1 &
 ```
-And the outputs will be saved at `log_out.log` file in real time. You can monitore it.
+The outputs will be saved to the `log_out.log` file in real time. You can monitor the progress by running `tail -f log_out.log`.
 
 ### 4. Stop the Training Process
 If you need to interrupt the workflow, just run the following command.
 ```
 killall -9 python
 ```
-Warning: This command will forcefully terminate all Python processes running under your user account, not just the ones from this script. Use it with caution.
-It may be necessary to run this command multiple times because the `training.sh` script launches different Python processes for the training and validation of each fold.
+**Warning**: This command will forcefully terminate **all** Python processes running under your user account on the server, not just the ones from this project. Use it with caution. It may be necessary to run this command multiple times, as the bash script sequentially launches different Python processes for the training and validation of each fold.
