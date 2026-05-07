@@ -262,6 +262,30 @@ def PostProcessingTiledImages(pred_json_path, original_annotations_json_path, co
         total_fp += fp
         total_fn += fn
 
+    # === SALVAR PREDIÇÕES RECONSTRUÍDAS ===
+    export_list = []
+    for orig_name, preds in final_predictions.items():
+        official_file_name = gt_images_name_map[orig_name]['file_name'] 
+
+        for p in preds:
+            export_list.append({
+                'image_id': official_file_name,
+                'bbox': p['bbox'],
+                'score': p['score'],
+                'category_id': p['category_id']
+            })
+            
+    # Extrai o diretório (pasta) a partir do caminho do JSON bruto
+    save_dir = os.path.dirname(pred_json_path)
+    # Cria o caminho completo para o novo arquivo padrão
+    clean_json_path = os.path.join(save_dir, 'clean_predictions_original_images.json')
+    
+    with open(clean_json_path, 'w') as f:
+        json.dump(export_list, f, indent=4)
+        
+    print(f"[INFO] Predições limpas e reconstruídas salvas em: {clean_json_path}")
+    # ============================================
+
     # Metrics
     precision = total_tp / (total_tp + total_fp) if (total_tp + total_fp) > 0 else 0
     recall = total_tp / (total_tp + total_fn) if (total_tp + total_fn) > 0 else 0
@@ -270,8 +294,9 @@ def PostProcessingTiledImages(pred_json_path, original_annotations_json_path, co
     return {'TP':total_tp,'FP':total_fp,'FN':total_fn,'Precision':precision,'Recall':recall,'F1':f1_score}
 
 if __name__ == '__main__':
-    dummy_params = {'TILE_SIZE': 640, 'OVERLAP_RATIO': 0.067, 'NMS_MATCH_THRESHOLD': 0.5}
-    print(PostProcessingTiledImages(pred_json_path='/home/umberto.pereira/data/Umberto/YOLO/outputs/yolo_tiled_tires_5folds/test_fold1/val_fold2/test/predictions.json',
-                                    original_annotations_json_path='/nfs/proc/projeto.dpcm/mbgv2a/tire/coco_json_tire/coco_format_test1_tire.json',
-                                    confidence_threshold=0.78,
+    dummy_params = {'TILE_SIZE': 640, 'OVERLAP_RATIO': 0.1796875, 'NMS_MATCH_THRESHOLD': 0.5}
+    print(PostProcessingTiledImages(pred_json_path='/home/umberto.pereira/data/Umberto/YOLO/outputs/yolo_tiled_watertank_5folds/test_fold5/val_fold2/test/predictions.json',
+                                    original_annotations_json_path='/nfs/proc/projeto.dpcm/mbgv2a/watertank/coco_json_watertank_integer/coco_format_test5_watertank.json',
+                                    confidence_threshold=0.8208354086436834,
+                                    iou_thresh_tp_fp=0.05,
                                     tile_params=dummy_params))
