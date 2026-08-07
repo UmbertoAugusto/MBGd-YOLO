@@ -1,6 +1,6 @@
 from ultralytics import YOLO
 import pandas as pd
-from post_processing import PostProcessingTiledImages
+from post_processing import PostProcessingTiledImages, set_tiled_params
 import os
 from skopt import gp_minimize
 from skopt.space import Real
@@ -25,6 +25,9 @@ def ConfidenceThresholdOptimization(
     experiment_name,
     database,
     annotations_json_path=None,
+    tiled_overlap_ratio=None,
+    tiled_num_columns=None,
+    tiled_num_rows=None,
     verbose=True,
     device=0,
     batch=32,
@@ -93,6 +96,8 @@ def ConfidenceThresholdOptimization(
                 best_F1, best_tau = F1, tau
 
     elif database.lower() == "tiled":
+        if tiled_overlap_ratio is not None:
+            set_tiled_params(tiled_overlap_ratio, tiled_num_columns, tiled_num_rows)
         print("Rodando inferência de base (conf=0.01) para 'tiled'...")
         base_results = model.val(
                             data=dataset,

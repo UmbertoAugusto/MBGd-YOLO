@@ -9,12 +9,27 @@ from torchvision.ops import nms
 # --- FUNÇÕES AUXILIARES ---
 
 # --- Parâmetros ---
-#valores usados para pneus:
 TILE_SIZE = 640
-OVERLAP_RATIO = 0.067 #para pneus eh 0.067
+# defaults for tire (0.067 overlap, 7x4 grid) — overridden at runtime via set_tiled_params()
+OVERLAP_RATIO = 0.067
 NUM_COLUMNS = 7
 NUM_ROWS = 4
 OVERLAP_PIXELS = int(TILE_SIZE * OVERLAP_RATIO)
+
+ORIGINAL_WIDTH  = None   # set via set_tiled_params
+ORIGINAL_HEIGHT = None   # set via set_tiled_params
+
+def set_tiled_params(overlap_ratio: float, num_columns: int, num_rows: int,
+                     original_width: int = None, original_height: int = None):
+    """Call before PostProcessingTiledImages when using non-tire tiled datasets."""
+    global OVERLAP_RATIO, NUM_COLUMNS, NUM_ROWS, OVERLAP_PIXELS
+    global ORIGINAL_WIDTH, ORIGINAL_HEIGHT
+    OVERLAP_RATIO   = overlap_ratio
+    NUM_COLUMNS     = num_columns
+    NUM_ROWS        = num_rows
+    OVERLAP_PIXELS  = int(TILE_SIZE * OVERLAP_RATIO)
+    ORIGINAL_WIDTH  = original_width
+    ORIGINAL_HEIGHT = original_height
 
 NMS_MATCH_THRESHOLD = 0.5 # acima disso eh considerado previsao duplicada e so fica uma
 # ------------------------------------
@@ -44,6 +59,13 @@ def parse_custom_filename_and_calculate_shift(filename_stem):
     # 4. Calcula as coordenadas de deslocamento (shift_amount)
     shift_x = col * step
     shift_y = row * step
+
+    # Clamp: se o tile ultrapassa a borda da imagem original, ancorá-lo na borda.
+    if ORIGINAL_WIDTH is not None and shift_x + TILE_SIZE > ORIGINAL_WIDTH:
+        shift_x = ORIGINAL_WIDTH - TILE_SIZE
+    if ORIGINAL_HEIGHT is not None and shift_y + TILE_SIZE > ORIGINAL_HEIGHT:
+        shift_y = ORIGINAL_HEIGHT - TILE_SIZE
+
     shift_amount = [shift_x, shift_y]
     
     return original_name, shift_amount, row, col
