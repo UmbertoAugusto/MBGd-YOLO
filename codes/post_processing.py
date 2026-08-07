@@ -67,7 +67,7 @@ def parse_custom_filename_and_calculate_shift(filename_stem):
         shift_y = ORIGINAL_HEIGHT - TILE_SIZE
 
     shift_amount = [shift_x, shift_y]
-    
+
     return original_name, shift_amount, row, col
 
 def calculate_iou(boxA, boxB):
@@ -87,7 +87,7 @@ def calculate_iou(boxA, boxB):
     # Calcula a área de ambas as caixas
     boxAArea = boxA[2] * boxA[3]
     boxBArea = boxB[2] * boxB[3]
-    
+
     # Calcula a IoU
     iou = interArea / float(boxAArea + boxBArea - interArea)
     return iou
@@ -114,11 +114,11 @@ def PostProcessingTiledImages(pred_json_path, original_annotations_json_path, co
     for pred in yolo_preds:
         if pred['score'] < confidence_threshold:
             continue
-            
+
         image_id_stem = pred['image_id'] # No YOLO JSON, 'image_id' é o stem do nome do arquivo
 
         original_name, shift_amount, row, col = parse_custom_filename_and_calculate_shift(image_id_stem)
-        
+
         # Se o parse falhar, pula esta predição
         if original_name is None:
             continue
@@ -160,15 +160,15 @@ def PostProcessingTiledImages(pred_json_path, original_annotations_json_path, co
             # Checa borda ESQUERDA (só se não for coluna 0)
             if col > 0 and x_min < OVERLAP_PIXELS:
                 is_in_overlap = True
-            
+
             # Checa borda SUPERIOR (só se não for linha 0)
             if row > 0 and y_min < OVERLAP_PIXELS:
                 is_in_overlap = True
-                
+
             # Checa borda DIREITA (só se não for a última coluna)
             if col < (NUM_COLUMNS - 1) and x_max > (TILE_SIZE - OVERLAP_PIXELS):
                 is_in_overlap = True
-                
+
             # Checa borda INFERIOR (só se não for a última linha)
             if row < (NUM_ROWS - 1) and y_max > (TILE_SIZE - OVERLAP_PIXELS):
                 is_in_overlap = True
@@ -190,7 +190,7 @@ def PostProcessingTiledImages(pred_json_path, original_annotations_json_path, co
                 sahi_predictions_overlap.append(sahi_pred)
             else:
                 sahi_predictions_safe.append(sahi_pred)
-            
+
         # 2. Encontra todas as classes únicas presentes nesta imagem
         all_preds = sahi_predictions_safe + sahi_predictions_overlap
         unique_classes = {p.category.id for p in all_preds}
@@ -213,7 +213,7 @@ def PostProcessingTiledImages(pred_json_path, original_annotations_json_path, co
             # Bounding boxes no formato (x_min, y_min, x_max, y_max)
             boxes_xyxy = [p.bbox.to_xyxy() for p in overlap_class_preds]
             scores = [p.score.value for p in overlap_class_preds]
-            
+
             # Converte para tensores do PyTorch
             boxes_tensor = torch.tensor(boxes_xyxy, dtype=torch.float32)
             scores_tensor = torch.tensor(scores, dtype=torch.float32)
@@ -224,7 +224,7 @@ def PostProcessingTiledImages(pred_json_path, original_annotations_json_path, co
             # 5. Guarda as predições que sobreviveram ao NMS
             for index in kept_indices:
                 final_preds_for_image.append(overlap_class_preds[index])
-        
+
         # 6. Converte de volta para o formato simples para a etapa de avaliação
         final_predictions[original_name] = [
             {'bbox': p.bbox.to_xywh(), 'score': p.score.value, 'category_id': p.category.id}
@@ -238,37 +238,37 @@ def PostProcessingTiledImages(pred_json_path, original_annotations_json_path, co
     for image_id, image_info in gt_images_map.items():
         base_name = os.path.basename(image_info['file_name'])
         original_name = os.path.splitext(base_name)[0]
-        
+
         gt_boxes = [ann['bbox'] for ann in gt_annotations_map.get(image_id, [])]
         pred_boxes = [p['bbox'] for p in final_predictions.get(original_name, [])]
-        
+
         if not gt_boxes and not pred_boxes:
             continue
 
         # Arrays para marcar quais caixas já foram "match"
         gt_matched = np.zeros(len(gt_boxes), dtype=bool)
-        
+
         tp = 0
         fp = 0
-        
+
         for p_box in pred_boxes:
             best_iou = 0
             best_gt_idx = -1
-            
+
             for i, gt_box in enumerate(gt_boxes):
                 iou = calculate_iou(p_box, gt_box)
                 if iou > best_iou:
                     best_iou = iou
                     best_gt_idx = i
-            
+
             if best_iou >= iou_thresh_tp_fp and not gt_matched[best_gt_idx]:
                 tp += 1
                 gt_matched[best_gt_idx] = True # Marca como "usado"
             else:
                 fp += 1
-                
+
         fn = len(gt_boxes) - np.sum(gt_matched)
-        
+
         total_tp += tp
         total_fp += fp
         total_fn += fn

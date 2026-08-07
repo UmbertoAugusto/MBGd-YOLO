@@ -6,10 +6,10 @@ from skopt import gp_minimize
 from skopt.space import Real
 from skopt.utils import use_named_args
 
-def TrainModel (model,dataset,experiment_name,hyp_params,epochs,patience,output_dir):
+def TrainModel (model,dataset,experiment_name,hyp_params,epochs,patience,output_dir,device=0):
     '''Realiza o trainamento do modelo.'''
     results = model.train(name=experiment_name,
-                        device=0, #mudar isso para vir do config file depois de testar
+                        device=device,
                         data=dataset,
                         cfg=hyp_params,
                         epochs=epochs,
@@ -32,6 +32,7 @@ def ConfidenceThresholdOptimization(
     device=0,
     batch=32,
     imgsz=640,
+    tile_params=None,
 ):
     """
     #1 Varredura 1: taus = 0.10, 0.20, ..., 0.90  (9 avaliações)
@@ -168,7 +169,7 @@ def ConfidenceThresholdOptimization(
 
     return best_tau, best_F1, best_iou
 
-def EvaluatingConfidenceScores(model,dataset,output_dir,experiment_name,verbose=True):
+def EvaluatingConfidenceScores(model,dataset,output_dir,experiment_name,verbose=True,batch=32,imgsz=640,device=0):
     '''Realiza validacao para diferentes valores do Confidence Threshold.'''
     grid = range(10,102,2)
     results_data = [['score','F1']]
@@ -179,9 +180,9 @@ def EvaluatingConfidenceScores(model,dataset,output_dir,experiment_name,verbose=
                             project = output_dir,
                             name = experiment_name,
                             conf = tau,
-                            imgsz = 640,
-                            device = 0,
-                            batch=32,
+                            imgsz = imgsz,
+                            device = device,
+                            batch=batch,
                             save_json=True)
         if len(metrics.box.f1)>0:
             F1 = metrics.box.f1[0]
@@ -209,15 +210,15 @@ def GetBestConfScore(outer_loop_test_fold,output_dir,experiment_name):
     best_conf_score = mean_f1_by_score.idxmax()
     return best_conf_score
 
-def TestModel (model,dataset,output_dir,experiment_name,conf_score,decision_iou_threshold,database,annotations_json_path,verbose=True):
+def TestModel (model,dataset,output_dir,experiment_name,conf_score,decision_iou_threshold,database,annotations_json_path,tile_params=None,device=0,batch=32,imgsz=640,verbose=True):
     results = model.val(data=dataset,
                         split='test',
                         project = output_dir,
                         name = experiment_name,
                         conf = conf_score,
-                        imgsz = 640,
-                        device = 0,
-                        batch=32,
+                        imgsz = imgsz,
+                        device = device,
+                        batch=batch,
                         save_json=True)
     
     if database.lower() == "integer":
